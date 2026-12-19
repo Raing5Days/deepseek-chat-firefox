@@ -1,0 +1,38 @@
+{
+  "manifest_version": 3,
+  "name": "DeepSeek 划词引用与悬浮问答",
+  "version": "2.1.0",
+  "description": "DeepSeek 对话划词引用、导出 Markdown，并在任意网页悬浮小窗快速问答。",
+  "homepage_url": "https://github.com/Raing5Days/deepseek-chat-firefox",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "deepseek-quote@openbitfun.local",
+      "strict_min_version": "140.0",
+      "data_collection_permissions": {
+        "required": ["none"]
+      }
+    }
+  },
+  "permissions": ["storage", "tabs"],
+  "host_permissions": ["https://chat.deepseek.com/*"],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+  },
+  "background": {
+    "scripts": ["background.js"]
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://chat.deepseek.com/*"],
+      "js": ["quote.js", "chat-tools.js"],
+      "css": ["quote.css"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "exclude_matches": ["https://chat.deepseek.com/*"],
+      "js": ["mini.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

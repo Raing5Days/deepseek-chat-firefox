@@ -1,0 +1,136 @@
+.dsq-popup,
+.dsq-quotes {
+  --dsq-text: var(--dsw-alias-label-primary, #202b40);
+  --dsq-surface: var(--dsw-specific-input-major, #fff);
+  --dsq-accent: var(--dsw-alias-button-primary-fill, #4d6bfe);
+  --dsq-border: var(--dsw-alias-border-l2-darkmode-thin, #d9deea);
+  color: var(--dsq-text);
+  font-family: inherit;
+}
+
+.dsq-popup {
+  position: fixed;
+  z-index: 2147483647;
+  box-sizing: border-box;
+  padding: 6px 12px;
+  background: var(--dsq-surface);
+  border: 1px solid var(--dsq-border);
+  border-radius: 8px;
+  box-shadow: 0 3px 12px #101e3626;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 20px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.dsq-popup[hidden] {
+  display: none;
+}
+
+.dsq-popup::before {
+  content: '“';
+  margin-inline-end: 5px;
+  color: var(--dsq-accent);
+  font-size: 18px;
+  vertical-align: -2px;
+}
+
+.dsq-popup:hover,
+.dsq-quote button:hover {
+  color: var(--dsq-accent);
+  background: color-mix(in srgb, var(--dsq-accent) 9%, var(--dsq-surface));
+}
+
+.dsq-popup:focus-visible,
+.dsq-quote button:focus-visible {
+  outline: 2px solid var(--dsq-accent);
+  outline-offset: 2px;
+}
+
+.dsq-quotes {
+  align-self: stretch;
+  box-sizing: border-box;
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  max-height: 9rem;
+  padding: 6px 12px 2px;
+  overflow-y: auto;
+  cursor: default;
+}
+
+.dsq-quote {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 6px 6px 10px;
+  border-inline-start: 3px solid var(--dsq-accent);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--dsq-accent) 8%, var(--dsq-surface));
+}
+
+.dsq-quote blockquote {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font-size: 13px;
+  line-height: 20px;
+  white-space: pre-wrap;
+}
+
+.dsq-quote button {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  font-family: inherit;
+  font-size: 18px;
+  line-height: 22px;
+  cursor: pointer;
+}
+
+/* A pending quote can always be sent, even when the empty textarea makes DeepSeek disable Send. */
+.dsq-send-ready {
+  opacity: 1 !important;
+  pointer-events: auto !important;
+  cursor: pointer !important;
+}
+
+.dsq-toast {
+  position: fixed;
+  z-index: 2147483646;
+  top: 56px;
+  inset-inline-end: 20px;
+  max-width: min(360px, calc(100vw - 40px));
+  box-sizing: border-box;
+  padding: 8px 14px;
+  color: #fff;
+  background: #202b40;
+  border-radius: 8px;
+  box-shadow: 0 4px 16px #101e3633;
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.dsq-toast[data-error="1"] {
+  background: #b42318;
+}
+
+.dsq-toast[hidden] {
+  display: none;
+}
