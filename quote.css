@@ -134,3 +134,114 @@
 .dsq-toast[hidden] {
   display: none;
 }
+
+.dsq-html-preview {
+  margin: 12px 0 16px;
+  overflow: hidden;
+  color: var(--dsq-text);
+  background: var(--dsq-surface);
+  border: 1px solid var(--dsq-border);
+  border-radius: 10px;
+  box-shadow: 0 2px 10px #101e3614;
+}
+
+.dsq-html-preview-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 7px 10px;
+  background: color-mix(in srgb, var(--dsq-accent) 6%, var(--dsq-surface));
+  border-bottom: 1px solid var(--dsq-border);
+  font-size: 12px;
+}
+
+.dsq-html-preview-title {
+  flex: none;
+  font-weight: 600;
+}
+
+.dsq-html-preview-note {
+  min-width: 0;
+  overflow: hidden;
+  color: color-mix(in srgb, var(--dsq-text) 58%, transparent);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.dsq-html-preview-actions {
+  display: flex;
+  gap: 5px;
+  margin-inline-start: auto;
+}
+
+.dsq-html-preview-actions button {
+  padding: 3px 7px;
+  color: inherit;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  font: inherit;
+  cursor: pointer;
+}
+
+.dsq-html-preview-actions button:hover {
+  color: var(--dsq-accent);
+  background: color-mix(in srgb, var(--dsq-accent) 10%, var(--dsq-surface));
+  border-color: color-mix(in srgb, var(--dsq-accent) 24%, transparent);
+}
+
+.dsq-html-preview-actions button:focus-visible {
+  outline: 2px solid var(--dsq-accent);
+  outline-offset: 1px;
+}
+
+.dsq-html-preview-body {
+  height: 320px;
+  min-height: 280px;
+  max-height: 5000px;
+  overflow: hidden;
+  background: #fff;
+}
+
+.dsq-html-preview-frame {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #fff;
+}
+
+.dsq-html-preview-source-hidden {
+  display: none !important;
+}
+
+.dsq-html-preview-source {
+  box-sizing: border-box;
+  height: 320px;
+  min-height: 280px;
+  max-height: 5000px;
+  margin: 0;
+  padding: 16px;
+  overflow: auto;
+  color: var(--dsq-text);
+  background: #f7f8fa;
+  font: 12px/1.55 ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+  white-space: pre;
+}
+
+@media (max-width: 640px) {
+  .dsq-html-preview-head {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .dsq-html-preview-note {
+    order: 3;
+    flex-basis: 100%;
+  }
+
+  .dsq-html-preview-actions {
+    margin-inline-start: auto;
+  }
+}

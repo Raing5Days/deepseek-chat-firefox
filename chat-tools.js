@@ -2,6 +2,37 @@
   'use strict';
 
   const API_BASE = 'https://chat.deepseek.com';
+  const HTML_PREVIEW_ATTR = 'data-dsq-html-preview';
+  const HTML_PREVIEW_HEIGHT_MESSAGE = 'dsq-html-preview-height';
+  const HTML_PREVIEW_MEASURE_MESSAGE = 'dsq-html-preview-measure';
+  const MAX_HTML_PREVIEW_CHARS = 300000;
+  const MAX_HTML_PREVIEW_HEIGHT = 5000;
+  const INITIAL_HTML_PREVIEW_HEIGHT = 320;
+  const htmlPreviewState = new WeakMap();
+  const htmlPreviewFrameStates = new WeakMap();
+  let htmlPreviewTimer = 0;
+
+  function setHtmlPreviewHeight(state, value) {
+    if (!state || !state.body || !state.frame) return;
+    const height = Math.max(280, Math.min(MAX_HTML_PREVIEW_HEIGHT, Math.ceil(Number(value) || 0)));
+    state.body.style.height = height + 'px';
+  }
+
+  function requestHtmlPreviewMeasure(state) {
+    try {
+      state.frame.contentWindow.postMessage({ type: HTML_PREVIEW_MEASURE_MESSAGE }, '*');
+    } catch { /* frame may have been removed during navigation */ }
+  }
+
+  window.addEventListener('message', event => {
+    const data = event.data;
+    if (!data || data.type !== HTML_PREVIEW_HEIGHT_MESSAGE) return;
+    for (const frame of document.querySelectorAll('.dsq-html-preview-frame')) {
+      if (event.source !== frame.contentWindow) continue;
+      setHtmlPreviewHeight(htmlPreviewFrameStates.get(frame), data.height);
+      break;
+    }
+  });
 
   /* ---------- token bridge ---------- */
 
@@ -32,6 +63,312 @@
   browser.runtime.onMessage.addListener(message => {
     if (message && message.type === 'ds-get-token') return Promise.resolve({ token: readToken() });
   });
+
+  /* ---------- inline HTML preview ---------- */
+
+  function codeLanguage(element) {
+    let current = element;
+    for (let depth = 0; current && depth < 4; depth++, current = current.parentElement) {
+      const className = typeof current.className === 'string' ? current.className : '';
+      const match = className.match(/(?:language|lang)-([a-z0-9+#-]+)/i);
+      if (match) return match[1].toLowerCase();
+      for (const name of ['data-language', 'data-lang']) {
+        const value = current.getAttribute && current.getAttribute(name);
+        if (value) return value.trim().toLowerCase();
+      }
+    }
+    return '';
+  }
+
+  function normalizeCodeText(value) {
+    return String(value || '')
+      .replace(/\u200b/g, '')
+      .replace(/\u00a0/g, ' ')
+      .replace(/\r\n?/g, '\n');
+  }
+
+  function codeText(element) {
+    if (!element) return '';
+    const textContent = normalizeCodeText(element.textContent || '');
+    const innerText = normalizeCodeText(typeof element.innerText === 'string' ? element.innerText : '');
+    // DeepSeek's syntax highlighter splits one source line into many spans.
+    // Prefer the representation that still contains the complete document;
+    // innerText usually preserves line breaks while textContent preserves the
+    // token stream when the page has not laid out the block yet.
+    if (isCompleteHtmlDocument(innerText)) return innerText;
+    if (isCompleteHtmlDocument(textContent)) return textContent;
+    return innerText || textContent;
+  }
+
+  function extractHtmlDocument(value) {
+    const source = normalizeCodeText(value);
+    const start = source.search(/<!doctype\s*html\b/i);
+    if (start < 0) return '';
+    const endMatch = /<\/html\s*>/ig.exec(source.slice(start));
+    if (!endMatch) return '';
+    return source.slice(start, start + endMatch.index + endMatch[0].length).trim();
+  }
+
+  function isHtmlSource(source, element) {
+    const normalized = extractHtmlDocument(source) || normalizeCodeText(source);
+    const language = codeLanguage(element);
+    if (/^(html?|xhtml)$/i.test(language)) return /<[a-z][^>]*>/i.test(normalized);
+    return /^\s*<!doctype\s+html\b/i.test(normalized) && /<html\b[\s>]/i.test(normalized) && /<\/html\s*>\s*$/i.test(normalized);
+  }
+
+  function previewSource(anchor) {
+    const code = anchor.querySelector('code');
+    const sourceElement = code || anchor;
+    const source = extractHtmlDocument(codeText(sourceElement));
+    if (!source || source.length > MAX_HTML_PREVIEW_CHARS || !isHtmlSource(source, sourceElement)) return null;
+    return source;
+  }
+
+  function actionButtons(root = document) {
+    return root.querySelectorAll('button, [role="button"]');
+  }
+
+  function elementText(element) {
+    return typeof element.innerText === 'string' ? element.innerText : element.textContent || '';
+  }
+
+  function isCompleteHtmlDocument(source) {
+    const normalized = normalizeCodeText(source);
+    return /<!doctype\s+html\b/i.test(normalized) && /<html\b[\s>]/i.test(normalized) && /<\/html\s*>/i.test(normalized);
+  }
+
+  function actionText(root) {
+    return [...actionButtons(root)].map(button => elementText(button).trim()).join(' ');
+  }
+
+  function sourceWithoutToolbar(element) {
+    if (!element) return '';
+    const clone = element.cloneNode(true);
+    for (const button of actionButtons(clone)) button.remove();
+    return codeText(clone);
+  }
+
+  function findHtmlSourceElement(root = document) {
+    let best = null;
+    for (const element of root.querySelectorAll('*')) {
+      if (element.closest('[' + HTML_PREVIEW_ATTR + ']')) continue;
+      // Avoid cloning every element in a large chat transcript. The raw text
+      // check narrows the candidates to ancestors of a complete HTML document.
+      const rawText = normalizeCodeText(element.textContent || '');
+      if (!/<!doctype\s*html\b/i.test(rawText) || !/<\/html\s*>/i.test(rawText)) continue;
+      const source = extractHtmlDocument(codeText(element));
+      if (!source || source.length > MAX_HTML_PREVIEW_CHARS) continue;
+      if (!best || source.length < best.source.length) best = { element, source };
+    }
+    return best;
+  }
+
+  function findHtmlCodeBlocks(root = document) {
+    // DeepSeek keeps the language label, toolbar and highlighted source in one
+    // container. The Run button is the most stable anchor for that container.
+    for (const button of actionButtons(root)) {
+      if (!/(?:运行|run)/i.test(elementText(button))) continue;
+      let anchor = button.parentElement;
+      for (let depth = 0; anchor && depth < 12; depth++, anchor = anchor.parentElement) {
+        const source = extractHtmlDocument(codeText(anchor));
+        if (source && source.length <= MAX_HTML_PREVIEW_CHARS) {
+          return [{ anchor, sourceElement: anchor, source }];
+        }
+      }
+    }
+
+    const sourceMatch = findHtmlSourceElement(root);
+    if (!sourceMatch) return [];
+
+    let anchor = sourceMatch.element;
+    for (let depth = 0; anchor && depth < 12; depth++, anchor = anchor.parentElement) {
+      const text = extractHtmlDocument(sourceWithoutToolbar(anchor));
+      if (!text) continue;
+      if (/(?:复制|下载|运行)/.test(actionText(anchor))) {
+        return [{ anchor, sourceElement: sourceMatch.element, source: text }];
+      }
+    }
+    return [{ anchor: sourceMatch.element, sourceElement: sourceMatch.element, source: sourceMatch.source }];
+  }
+
+  function buildPreviewDocument(source) {
+    const parsed = new DOMParser().parseFromString(source, 'text/html');
+    const policy = parsed.createElement('meta');
+    policy.httpEquiv = 'Content-Security-Policy';
+    policy.content = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
+    parsed.head.prepend(policy);
+
+    const measureScript = parsed.createElement('script');
+    measureScript.textContent = `
+(() => {
+  const HEIGHT_MESSAGE = ${JSON.stringify(HTML_PREVIEW_HEIGHT_MESSAGE)};
+  const MEASURE_MESSAGE = ${JSON.stringify(HTML_PREVIEW_MEASURE_MESSAGE)};
+  let queued = false;
+
+  function measure() {
+    const root = document.documentElement;
+    const body = document.body;
+    const height = Math.max(
+      root ? root.scrollHeight : 0,
+      root ? root.offsetHeight : 0,
+      body ? body.scrollHeight : 0,
+      body ? body.offsetHeight : 0
+    );
+    parent.postMessage({ type: HEIGHT_MESSAGE, height }, '*');
+  }
+
+  function schedule() {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(() => {
+      queued = false;
+      measure();
+    });
+  }
+
+  window.addEventListener('load', schedule);
+  window.addEventListener('resize', schedule);
+  window.addEventListener('message', event => {
+    if (event.data && event.data.type === MEASURE_MESSAGE) measure();
+  });
+  if (window.ResizeObserver) {
+    const observer = new ResizeObserver(schedule);
+    if (document.documentElement) observer.observe(document.documentElement);
+    if (document.body) observer.observe(document.body);
+  }
+  schedule();
+})();`;
+    parsed.body.append(measureScript);
+    return '<!doctype html>\n' + parsed.documentElement.outerHTML;
+  }
+
+  function makeHtmlPreview(source, anchor) {
+    const wrapper = document.createElement('section');
+    wrapper.className = 'dsq-html-preview';
+    wrapper.setAttribute(HTML_PREVIEW_ATTR, '');
+    anchor.classList.add('dsq-html-preview-source-hidden');
+
+    const head = document.createElement('div');
+    head.className = 'dsq-html-preview-head';
+    const title = document.createElement('span');
+    title.className = 'dsq-html-preview-title';
+    title.textContent = 'HTML 预览（沙箱）';
+    const note = document.createElement('span');
+    note.className = 'dsq-html-preview-note';
+    note.textContent = '代码不会访问当前页面';
+    const actions = document.createElement('div');
+    actions.className = 'dsq-html-preview-actions';
+    const modeToggle = document.createElement('button');
+    modeToggle.type = 'button';
+    modeToggle.textContent = '查看源码';
+    modeToggle.setAttribute('aria-label', '切换到 HTML 源码');
+    const refresh = document.createElement('button');
+    refresh.type = 'button';
+    refresh.textContent = '刷新';
+    const download = document.createElement('button');
+    download.type = 'button';
+    download.textContent = '下载 HTML';
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.textContent = '收起';
+    actions.append(modeToggle, refresh, download, toggle);
+    head.append(title, note, actions);
+
+    const frame = document.createElement('iframe');
+    frame.className = 'dsq-html-preview-frame';
+    frame.title = 'HTML 代码沙箱预览';
+    frame.setAttribute('sandbox', 'allow-scripts');
+    frame.setAttribute('scrolling', 'yes');
+    frame.setAttribute('referrerpolicy', 'no-referrer');
+    frame.loading = 'lazy';
+
+    const body = document.createElement('div');
+    body.className = 'dsq-html-preview-body';
+    body.append(frame);
+    const sourceView = document.createElement('pre');
+    sourceView.className = 'dsq-html-preview-source';
+    sourceView.hidden = true;
+    const sourceCode = document.createElement('code');
+    sourceCode.textContent = source;
+    sourceView.append(sourceCode);
+    wrapper.append(head, body, sourceView);
+
+    const state = { source, frame, body, sourceView, modeToggle, toggle, collapsed: false, sourceMode: false };
+    htmlPreviewState.set(anchor, state);
+    htmlPreviewFrameStates.set(frame, state);
+    body.style.height = INITIAL_HTML_PREVIEW_HEIGHT + 'px';
+    frame.addEventListener('load', () => {
+      requestHtmlPreviewMeasure(state);
+      setTimeout(() => requestHtmlPreviewMeasure(state), 120);
+    });
+    frame.srcdoc = buildPreviewDocument(source);
+    modeToggle.addEventListener('click', () => {
+      state.sourceMode = !state.sourceMode;
+      body.hidden = state.sourceMode;
+      sourceView.hidden = !state.sourceMode;
+      if (!state.sourceMode) requestHtmlPreviewMeasure(state);
+      title.textContent = state.sourceMode ? 'HTML 源码' : 'HTML 预览（沙箱）';
+      note.textContent = state.sourceMode ? '源码仅以纯文本显示' : '代码不会访问当前页面';
+      modeToggle.textContent = state.sourceMode ? '查看渲染' : '查看源码';
+      modeToggle.setAttribute('aria-label', state.sourceMode ? '切换到 HTML 沙盒渲染' : '切换到 HTML 源码');
+    });
+    refresh.addEventListener('click', () => {
+      body.style.height = INITIAL_HTML_PREVIEW_HEIGHT + 'px';
+      frame.srcdoc = buildPreviewDocument(state.source);
+    });
+    download.addEventListener('click', () => {
+      const blob = new Blob([state.source], { type: 'text/html;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'deepseek-preview.html';
+      link.style.display = 'none';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+    });
+    toggle.addEventListener('click', () => {
+      state.collapsed = !state.collapsed;
+      body.hidden = state.collapsed;
+      sourceView.hidden = state.collapsed || !state.sourceMode;
+      toggle.textContent = state.collapsed ? '展开' : '收起';
+    });
+    return wrapper;
+  }
+
+  function syncHtmlPreviews() {
+    for (const block of findHtmlCodeBlocks()) {
+      const anchor = block.anchor;
+      if (!anchor || anchor.closest('[' + HTML_PREVIEW_ATTR + ']')) continue;
+      const source = block.source || previewSource(block.anchor);
+      if (!source) continue;
+      const state = htmlPreviewState.get(anchor);
+      if (!state) {
+        const wrapper = makeHtmlPreview(source, anchor);
+        anchor.after(wrapper);
+        const nextState = htmlPreviewState.get(anchor);
+        if (nextState) nextState.sourceElement = block.sourceElement;
+      } else if (state.source !== source) {
+        state.source = source;
+        state.sourceElement = block.sourceElement;
+        state.sourceView.querySelector('code').textContent = source;
+        state.body.style.height = INITIAL_HTML_PREVIEW_HEIGHT + 'px';
+        state.frame.srcdoc = buildPreviewDocument(source);
+      } else {
+        state.sourceElement = block.sourceElement;
+      }
+    }
+  }
+
+  function scheduleHtmlPreviews() {
+    clearTimeout(htmlPreviewTimer);
+    htmlPreviewTimer = setTimeout(syncHtmlPreviews, 180);
+  }
+
+  const htmlPreviewObserver = new MutationObserver(scheduleHtmlPreviews);
+  htmlPreviewObserver.observe(document.body, { childList: true, subtree: true, characterData: true });
+  scheduleHtmlPreviews();
 
   /* ---------- export as markdown ---------- */
 

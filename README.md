@@ -6,6 +6,7 @@
 
 - **划词引用**：在 DeepSeek 对话里划选文字（支持跨行 / 跨消息），一键插入 `> ...` 引用；即使输入框为空也可以直接发送。
 - **导出 Markdown**：在对话页右上角、分享按钮左侧一键导出当前会话；搜索引用的 `[citation:N]` 会解析成来源链接并附参考来源。
+- **HTML 代码块预览**：DeepSeek 回复中的 `html` 代码块默认显示沙箱渲染结果；可切换查看源码、刷新、收起或下载为独立 `.html` 文件。预览会按沙盒内容自动增高，超长页面在沙盒内部滚动；使用无同源权限的 iframe 沙盒，不依赖官方聊天页 iframe。
 - **悬浮快速问答**：任意网页右下角的小圆点，悬停展开小窗，沿用 Firefox 里已登录的 DeepSeek 账号。
   - 多轮追问、Markdown 渲染，支持「分析当前网页」「翻译当前网页」或插入当前网址获取页面正文。
   - 设置里可配置默认回答要求（例如“请简短回答”）和最多 4 个快捷问题。
@@ -13,13 +14,21 @@
 
 ## 安装
 
-目前可从源码试用：
+### 开发版（当前源码）
 
-1. 在 Firefox 中打开 `about:debugging#/runtime/this-firefox`。
-2. 点击「临时载入附加组件」，选择本仓库的 `manifest.json`。
-3. 先登录 `https://chat.deepseek.com/`，扩展会沿用当前浏览器的登录态。
+当前源码版本是 `2.2.0`，未签名，不能从 `about:addons` 页面直接安装为永久扩展。请使用 Firefox 的临时加载入口：
 
-签名后的 `.xpi` 安装包会发布在 [Releases](https://github.com/Raing5Days/deepseek-chat-firefox/releases)。
+1. 如果 Firefox 已经安装了旧版同 ID 扩展，先在 `about:addons` 中停用旧版，避免扩展 ID 冲突。
+2. 打开 `about:debugging#/runtime/this-firefox`。
+3. 点击「临时载入附加组件」，选择本仓库的 `manifest.json`；也可以选择打包后的 `.xpi`。
+4. 修改源码后重新临时载入，并刷新已经打开的 DeepSeek 页面；临时扩展会在 Firefox 完全退出后消失。
+5. 先登录 `https://chat.deepseek.com/`，扩展会沿用当前浏览器的登录态。
+
+不要在 `about:addons` 中直接双击未签名的开发版 `.xpi`；Firefox 会把它当作正式安装包校验签名，因而安装失败。
+
+### 正式版
+
+签名后的 `.xpi` 安装包会发布在 [Releases](https://github.com/Raing5Days/deepseek-chat-firefox/releases)。正式安装必须使用签名包；仓库源码和本地开发包只用于临时加载。
 
 ## 权限与隐私
 
